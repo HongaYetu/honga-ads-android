@@ -20,6 +20,11 @@ data class Anuncio(
     val nome: String?,
     val teste: Boolean,
     val assets: List<AdAsset>,
+    /**
+     * As peças do anúncio (a chave `nativo` do `/serve`), para o desenhar com
+     * componentes da app. `null` nos anúncios sem peças: vale o asset, como sempre.
+     */
+    val nativo: PecasNativo? = null,
 )
 
 data class ServeResultado(
@@ -47,13 +52,21 @@ internal class AdsClient(
 ) {
 
     /** Pede um anúncio. Devolve null em no-fill ou erro. */
-    suspend fun serve(unitUid: String, slotWidth: Int? = null, slotHeight: Int? = null): ServeResultado? {
+    suspend fun serve(
+        unitUid: String,
+        slotWidth: Int? = null,
+        slotHeight: Int? = null,
+        aceitaNativo: Boolean = false,
+    ): ServeResultado? {
         val corpo = JSONObject()
             .put("ad_unit_uid", unitUid)
             .put("device_id", deviceId)
             .apply {
                 slotWidth?.let { put("slot_width", it) }
                 slotHeight?.let { put("slot_height", it) }
+                // Só segue quando é verdade: o banner, o interstitial e o
+                // rewarded fazem exactamente o pedido de sempre.
+                if (aceitaNativo) put("aceita_nativo", true)
             }
 
         val resposta = post("/serve", corpo) ?: return null
@@ -83,7 +96,11 @@ internal class AdsClient(
             }
         }
 
-        if (assets.isEmpty()) {
+        // Só quem pediu peças as lê. Com `aceita_nativo`, um anúncio por peças
+        // pode vir sem assets; sem peças nem assets não há nada para mostrar.
+        val nativo = if (aceitaNativo) pecasNativoDe(anuncioJson.optJSONObject("nativo")) else null
+
+        if (assets.isEmpty() && nativo == null) {
             return null
         }
 
@@ -93,6 +110,7 @@ internal class AdsClient(
                 nome = anuncioJson.optString("nome").takeIf { it.isNotEmpty() },
                 teste = anuncioJson.optBoolean("teste", false),
                 assets = assets,
+                nativo = nativo,
             ),
             impressionToken = tokens.optString("impression"),
             clickToken = tokens.optString("click"),
